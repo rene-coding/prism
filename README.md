@@ -9,10 +9,10 @@ Built with [`ratatui`](https://github.com/ratatui-org/ratatui) for the TUI layer
 This is the source of truth for what's pending. Tick items off as they're done and committed.
 
 ### Phase 1 — Foundation
-- [ ] Initialize cargo project (`cargo init --bin`)
-- [ ] Add dependencies: `ratatui`, `crossterm`, `sysinfo`
-- [ ] Enter/exit alternate screen cleanly (raw mode on, restored on quit)
-- [ ] Render a minimal frame with a `prism` title bar; quit on `q` or `Esc`
+- [x] Initialize cargo project (`cargo init --bin`)
+- [x] Add dependencies: `ratatui`, `crossterm`, `sysinfo`
+- [x] Enter/exit alternate screen cleanly (raw mode on, restored on quit)
+- [x] Render a minimal frame with a `prism` title bar; quit on `q` or `Esc`
 
 ### Phase 2 — Live data
 - [ ] Refresh loop driven by a tick interval (~250 ms)
