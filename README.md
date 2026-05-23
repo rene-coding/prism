@@ -34,8 +34,8 @@ This is the source of truth for what's pending. Tick items off as they're done a
 - [x] Help overlay (press `?`)
 - [x] Color theming
 - [x] CLI args (refresh rate, starting view) via `clap`
-- [ ] Unit tests for non-UI logic (sorting, formatting)
-- [ ] CI: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`
+- [x] Unit tests for non-UI logic (sorting, formatting)
+- [x] CI: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`
 
 ## Running
 
