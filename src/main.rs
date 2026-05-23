@@ -445,7 +445,15 @@ fn draw_processes(frame: &mut Frame, app: &mut App, area: Rect, focused: bool) {
         app.table_state.select(Some(total - 1));
     }
 
-    let header = Row::new(vec!["PID", "NAME", "CPU%", "MEM"]).style(
+    let gpu_per_pid: Option<std::collections::HashMap<u32, f32>> =
+        app.gpu.processes().map(|v| v.into_iter().collect());
+
+    let header_cells: Vec<&str> = if gpu_per_pid.is_some() {
+        vec!["PID", "NAME", "CPU%", "GPU%", "MEM"]
+    } else {
+        vec!["PID", "NAME", "CPU%", "MEM"]
+    };
+    let header = Row::new(header_cells).style(
         Style::default()
             .fg(Theme::HEADER)
             .add_modifier(Modifier::BOLD),
@@ -454,21 +462,32 @@ fn draw_processes(frame: &mut Frame, app: &mut App, area: Rect, focused: bool) {
     let rows: Vec<Row> = procs
         .iter()
         .map(|p| {
-            Row::new(vec![
-                p.pid.to_string(),
-                p.name.clone(),
-                format!("{:.1}", p.cpu),
-                format_bytes(p.memory),
-            ])
+            let mut cells = vec![p.pid.to_string(), p.name.clone(), format!("{:.1}", p.cpu)];
+            if let Some(map) = gpu_per_pid.as_ref() {
+                let g = map.get(&p.pid.as_u32()).copied().unwrap_or(0.0);
+                cells.push(format!("{:.1}", g));
+            }
+            cells.push(format_bytes(p.memory));
+            Row::new(cells)
         })
         .collect();
 
-    let widths = [
-        Constraint::Length(8),
-        Constraint::Fill(1),
-        Constraint::Length(8),
-        Constraint::Length(12),
-    ];
+    let widths: Vec<Constraint> = if gpu_per_pid.is_some() {
+        vec![
+            Constraint::Length(8),
+            Constraint::Fill(1),
+            Constraint::Length(8),
+            Constraint::Length(8),
+            Constraint::Length(12),
+        ]
+    } else {
+        vec![
+            Constraint::Length(8),
+            Constraint::Fill(1),
+            Constraint::Length(8),
+            Constraint::Length(12),
+        ]
+    };
     let table = Table::new(rows, widths)
         .header(header)
         .block(block)

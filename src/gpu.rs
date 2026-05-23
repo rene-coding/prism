@@ -2,6 +2,11 @@ pub trait GpuBackend {
     fn name(&self) -> &str;
     fn usage(&self) -> Option<f32>;
     fn memory(&self) -> Option<(u64, u64)>;
+    /// Per-process GPU utilization as (pid, util %), if the backend supports it.
+    /// macOS has no good API for this; only the NVIDIA backend currently returns Some.
+    fn processes(&self) -> Option<Vec<(u32, f32)>> {
+        None
+    }
     fn refresh(&mut self) {}
 }
 
@@ -20,11 +25,118 @@ impl GpuBackend for NoGpu {
 }
 
 pub fn detect() -> Box<dyn GpuBackend> {
+    #[cfg(feature = "gpu-nvidia")]
+    if let Some(b) = nvidia::NvidiaGpu::detect() {
+        return Box::new(b);
+    }
     #[cfg(target_os = "macos")]
     if let Some(b) = macos::MacGpu::detect() {
         return Box::new(b);
     }
     Box::new(NoGpu)
+}
+
+#[cfg(feature = "gpu-nvidia")]
+mod nvidia {
+    use super::GpuBackend;
+    use nvml_wrapper::Nvml;
+
+    /// GPU backend for NVIDIA cards via NVML. Picks the first device the
+    /// driver reports. The NVML shared library is loaded lazily at runtime,
+    /// so `detect()` returns None on machines without the NVIDIA driver
+    /// installed — this allows the same binary to ship on macOS/Linux/Windows.
+    pub struct NvidiaGpu {
+        nvml: Nvml,
+        device_index: u32,
+        name: String,
+        usage: Option<f32>,
+        memory: Option<(u64, u64)>,
+        processes: Option<Vec<(u32, f32)>>,
+        last_seen_us: u64,
+    }
+
+    impl NvidiaGpu {
+        pub fn detect() -> Option<Self> {
+            let nvml = Nvml::init().ok()?;
+            // Require at least one device
+            let count = nvml.device_count().ok()?;
+            if count == 0 {
+                return None;
+            }
+            let mut me = Self {
+                nvml,
+                device_index: 0,
+                name: String::new(),
+                usage: None,
+                memory: None,
+                processes: None,
+                last_seen_us: 0,
+            };
+            // Initial sample so name is populated; ignore errors so we can
+            // still report "unknown" gracefully if the driver is flaky.
+            me.refresh();
+            if me.name.is_empty() {
+                me.name = "NVIDIA GPU".to_string();
+            }
+            Some(me)
+        }
+
+        fn poll(&mut self) -> Result<(), nvml_wrapper::error::NvmlError> {
+            let device = self.nvml.device_by_index(self.device_index)?;
+            self.name = device.name()?;
+            let util = device.utilization_rates()?;
+            self.usage = Some(util.gpu as f32);
+            let mem = device.memory_info()?;
+            self.memory = Some((mem.used, mem.total));
+
+            // Per-process utilization. NVML reports samples since
+            // last_seen_us; we keep a running cursor and dedupe by PID.
+            match device.process_utilization_stats(self.last_seen_us) {
+                Ok(samples) => {
+                    let mut latest: std::collections::HashMap<u32, (u64, f32)> =
+                        std::collections::HashMap::new();
+                    let mut max_ts = self.last_seen_us;
+                    for s in samples {
+                        if s.timestamp > max_ts {
+                            max_ts = s.timestamp;
+                        }
+                        let entry = latest.entry(s.pid).or_insert((0, 0.0));
+                        if s.timestamp >= entry.0 {
+                            *entry = (s.timestamp, s.sm_util as f32);
+                        }
+                    }
+                    self.last_seen_us = max_ts;
+                    self.processes = Some(latest.into_iter().map(|(p, (_, u))| (p, u)).collect());
+                }
+                Err(_) => {
+                    // NotFound is normal when no process has used the GPU
+                    // in the sample window; keep last value or empty.
+                    if self.processes.is_none() {
+                        self.processes = Some(Vec::new());
+                    }
+                }
+            }
+            Ok(())
+        }
+    }
+
+    impl GpuBackend for NvidiaGpu {
+        fn name(&self) -> &str {
+            &self.name
+        }
+        fn usage(&self) -> Option<f32> {
+            self.usage
+        }
+        fn memory(&self) -> Option<(u64, u64)> {
+            self.memory
+        }
+        fn processes(&self) -> Option<Vec<(u32, f32)>> {
+            self.processes.clone()
+        }
+        fn refresh(&mut self) {
+            let _ = self.poll();
+        }
+    }
 }
 
 #[cfg(target_os = "macos")]
