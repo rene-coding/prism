@@ -26,9 +26,9 @@ This is the source of truth for what's pending. Tick items off as they're done a
 - [x] Sort toggle by CPU or memory (press `s`)
 
 ### Phase 4 — Layout (the "prism" idea)
-- [ ] Multi-pane layout: CPU top-left, memory top-right, processes bottom
-- [ ] Resize-aware: layout adapts to terminal size
-- [ ] Tab/focus to switch which pane is "active"
+- [x] Multi-pane layout: CPU top-left, memory top-right, processes bottom
+- [x] Resize-aware: layout adapts to terminal size
+- [x] Tab/focus to switch which pane is "active"
 
 ### Phase 5 — Polish
 - [ ] Help overlay (press `?`)

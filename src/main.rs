@@ -36,6 +36,23 @@ impl SortBy {
     }
 }
 
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum Pane {
+    Cpu,
+    Memory,
+    Processes,
+}
+
+impl Pane {
+    fn next(self) -> Self {
+        match self {
+            Pane::Cpu => Pane::Memory,
+            Pane::Memory => Pane::Processes,
+            Pane::Processes => Pane::Cpu,
+        }
+    }
+}
+
 struct ProcessRow {
     pid: Pid,
     name: String,
@@ -48,6 +65,7 @@ struct App {
     last_tick: Instant,
     sort_by: SortBy,
     table_state: TableState,
+    focus: Pane,
 }
 
 impl App {
@@ -55,7 +73,7 @@ impl App {
         let mut system = System::new_with_specifics(
             RefreshKind::nothing()
                 .with_cpu(CpuRefreshKind::nothing().with_cpu_usage())
-                .with_memory(MemoryRefreshKind::nothing().with_ram())
+                .with_memory(MemoryRefreshKind::nothing().with_ram().with_swap())
                 .with_processes(ProcessRefreshKind::nothing().with_cpu().with_memory()),
         );
         system.refresh_cpu_usage();
@@ -68,6 +86,7 @@ impl App {
             last_tick: Instant::now(),
             sort_by: SortBy::Cpu,
             table_state,
+            focus: Pane::Processes,
         }
     }
 
@@ -119,6 +138,10 @@ impl App {
         self.sort_by = self.sort_by.toggle();
         self.table_state.select(Some(0));
     }
+
+    fn cycle_focus(&mut self) {
+        self.focus = self.focus.next();
+    }
 }
 
 fn main() -> io::Result<()> {
@@ -144,6 +167,7 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
         {
             match key.code {
                 KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
+                KeyCode::Tab => app.cycle_focus(),
                 KeyCode::Char('s') => app.toggle_sort(),
                 KeyCode::Down | KeyCode::Char('j') => {
                     let total = app.system.processes().len();
@@ -161,61 +185,92 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
 }
 
 fn draw(frame: &mut Frame, app: &mut App) {
-    let cpu_count = app.system.cpus().len() as u16;
-    let cores_height = cpu_count.min(MAX_VISIBLE_CORES) + 2;
-    let [cpu_area, cores_area, memory_area, processes_area] = Layout::vertical([
-        Constraint::Length(3),
-        Constraint::Length(cores_height),
-        Constraint::Length(3),
-        Constraint::Min(5),
-    ])
-    .areas(frame.area());
+    let visible_cores = (app.system.cpus().len() as u16).min(MAX_VISIBLE_CORES);
+    // CPU pane: borders(2) + overall(1) + per-core rows = visible_cores + 3
+    let top_height = (visible_cores + 3).max(6);
 
-    draw_overall_cpu(frame, app, cpu_area);
-    draw_per_core_cpus(frame, app, cores_area);
-    draw_memory(frame, app, memory_area);
-    draw_processes(frame, app, processes_area);
+    let [top, processes_area] =
+        Layout::vertical([Constraint::Length(top_height), Constraint::Min(5)]).areas(frame.area());
+
+    let [cpu_col, memory_col] =
+        Layout::horizontal([Constraint::Percentage(60), Constraint::Percentage(40)]).areas(top);
+
+    draw_cpu_pane(frame, app, cpu_col, app.focus == Pane::Cpu);
+    draw_memory_pane(frame, app, memory_col, app.focus == Pane::Memory);
+    let processes_focused = app.focus == Pane::Processes;
+    draw_processes(frame, app, processes_area, processes_focused);
 }
 
-fn draw_overall_cpu(frame: &mut Frame, app: &App, area: Rect) {
-    let usage = app.system.global_cpu_usage();
-    let gauge = Gauge::default()
-        .block(
-            Block::default()
-                .borders(Borders::ALL)
-                .title("CPU (overall)"),
+fn pane_block(title: &'static str, focused: bool) -> Block<'static> {
+    let block = Block::default().borders(Borders::ALL).title(title);
+    if focused {
+        block.border_style(
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
         )
-        .gauge_style(Style::default().fg(Color::Cyan))
-        .ratio(percent_to_ratio(usage))
-        .label(format!("{:.1}%", usage));
-    frame.render_widget(gauge, area);
+    } else {
+        block
+    }
 }
 
-fn draw_per_core_cpus(frame: &mut Frame, app: &App, area: Rect) {
-    let block = Block::default()
-        .borders(Borders::ALL)
-        .title("CPU (per-core)");
+fn draw_cpu_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
+    let block = pane_block("CPU", focused);
     let inner = block.inner(area);
     frame.render_widget(block, area);
 
-    let cpus = app.system.cpus();
-    if cpus.is_empty() || inner.height == 0 {
+    if inner.height == 0 {
         return;
     }
-    let row_count = (inner.height as usize).min(cpus.len());
-    let constraints: Vec<Constraint> = (0..row_count).map(|_| Constraint::Length(1)).collect();
+
+    let cpus = app.system.cpus();
+    let visible = cpus.len().min(MAX_VISIBLE_CORES as usize);
+    let total_rows = visible + 1; // overall + per-core
+    let rows_to_render = (inner.height as usize).min(total_rows);
+    let constraints: Vec<Constraint> = (0..rows_to_render).map(|_| Constraint::Length(1)).collect();
     let rows = Layout::vertical(constraints).split(inner);
-    for (i, cpu) in cpus.iter().take(row_count).enumerate() {
+
+    if rows.is_empty() {
+        return;
+    }
+
+    let overall = app.system.global_cpu_usage();
+    let gauge = Gauge::default()
+        .gauge_style(Style::default().fg(Color::Cyan))
+        .ratio(percent_to_ratio(overall))
+        .label(format!("total {:>5.1}%", overall));
+    frame.render_widget(gauge, rows[0]);
+
+    for (i, cpu) in cpus
+        .iter()
+        .take(rows_to_render.saturating_sub(1))
+        .enumerate()
+    {
         let usage = cpu.cpu_usage();
         let gauge = Gauge::default()
             .gauge_style(Style::default().fg(Color::Cyan))
             .ratio(percent_to_ratio(usage))
             .label(format!("cpu{:<2} {:>5.1}%", i, usage));
-        frame.render_widget(gauge, rows[i]);
+        frame.render_widget(gauge, rows[i + 1]);
     }
 }
 
-fn draw_memory(frame: &mut Frame, app: &App, area: Rect) {
+fn draw_memory_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
+    let block = pane_block("Memory", focused);
+    let inner = block.inner(area);
+    frame.render_widget(block, area);
+
+    if inner.height == 0 {
+        return;
+    }
+
+    let constraints = if inner.height >= 2 {
+        vec![Constraint::Length(1), Constraint::Length(1)]
+    } else {
+        vec![Constraint::Length(1)]
+    };
+    let rows = Layout::vertical(constraints).split(inner);
+
     let total = app.system.total_memory();
     let used = app.system.used_memory();
     let ratio = if total > 0 {
@@ -223,21 +278,51 @@ fn draw_memory(frame: &mut Frame, app: &App, area: Rect) {
     } else {
         0.0
     };
-    let label = format!("{} / {}", format_bytes(used), format_bytes(total));
-    let gauge = Gauge::default()
-        .block(Block::default().borders(Borders::ALL).title("Memory"))
+    let mem = Gauge::default()
         .gauge_style(Style::default().fg(Color::Green))
         .ratio(ratio)
-        .label(label);
-    frame.render_widget(gauge, area);
+        .label(format!(
+            "ram  {} / {}",
+            format_bytes(used),
+            format_bytes(total)
+        ));
+    frame.render_widget(mem, rows[0]);
+
+    if rows.len() < 2 {
+        return;
+    }
+    let swap_total = app.system.total_swap();
+    let swap_used = app.system.used_swap();
+    let swap_ratio = if swap_total > 0 {
+        (swap_used as f64 / swap_total as f64).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let swap = Gauge::default()
+        .gauge_style(Style::default().fg(Color::Magenta))
+        .ratio(swap_ratio)
+        .label(format!(
+            "swap {} / {}",
+            format_bytes(swap_used),
+            format_bytes(swap_total)
+        ));
+    frame.render_widget(swap, rows[1]);
 }
 
-fn draw_processes(frame: &mut Frame, app: &mut App, area: Rect) {
-    let title = format!(
-        " Processes (sort: {}, press s to toggle, j/k to scroll) ",
+fn draw_processes(frame: &mut Frame, app: &mut App, area: Rect, focused: bool) {
+    let base = Block::default().borders(Borders::ALL).title(format!(
+        " Processes — sort: {} (s to toggle, Tab to switch pane, j/k to scroll) ",
         app.sort_by.label()
-    );
-    let block = Block::default().borders(Borders::ALL).title(title);
+    ));
+    let block = if focused {
+        base.border_style(
+            Style::default()
+                .fg(Color::Yellow)
+                .add_modifier(Modifier::BOLD),
+        )
+    } else {
+        base
+    };
 
     let procs = app.collect_processes();
     let total = procs.len();
