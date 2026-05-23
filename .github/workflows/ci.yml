@@ -32,3 +32,9 @@ jobs:
 
       - name: cargo build --release
         run: cargo build --release
+
+      - name: cargo clippy --features gpu-nvidia
+        run: cargo clippy --all-targets --features gpu-nvidia -- -D warnings
+
+      - name: cargo build --release --features gpu-nvidia
+        run: cargo build --release --features gpu-nvidia
