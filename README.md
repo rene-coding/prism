@@ -15,10 +15,10 @@ This is the source of truth for what's pending. Tick items off as they're done a
 - [x] Render a minimal frame with a `prism` title bar; quit on `q` or `Esc`
 
 ### Phase 2 — Live data
-- [ ] Refresh loop driven by a tick interval (~250 ms)
-- [ ] CPU widget: overall usage gauge
-- [ ] CPU widget: per-core breakdown
-- [ ] Memory widget: used / total with a gauge
+- [x] Refresh loop driven by a tick interval (500 ms)
+- [x] CPU widget: overall usage gauge
+- [x] CPU widget: per-core breakdown
+- [x] Memory widget: used / total with a gauge
 
 ### Phase 3 — Processes
 - [ ] Process list table: PID, name, CPU %, memory
