@@ -37,6 +37,15 @@ This is the source of truth for what's pending. Tick items off as they're done a
 - [x] Unit tests for non-UI logic (sorting, formatting)
 - [x] CI: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`
 
+### Phase 6 — GPU monitoring
+GPU stats are not in `sysinfo`, and there is no single cross-platform crate, so this is a per-platform job behind a common abstraction.
+
+- [ ] `GpuBackend` trait + a `NoGpu` stub that always reports "unavailable"
+- [ ] Wire the active backend into `App` and render it in the layout
+- [ ] macOS backend via `system_profiler` (GPU name and core count; utilization deferred — that path needs IOReport and is not in scope yet)
+- [ ] NVIDIA backend behind `--features gpu-nvidia` via `nvml-wrapper` (utilization, memory used)
+- [ ] CI builds with `gpu-nvidia` feature too (compile-check only; no NVIDIA hardware in runners)
+
 ## Running
 
 ```

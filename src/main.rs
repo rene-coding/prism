@@ -1,3 +1,5 @@
+mod gpu;
+
 use std::io;
 use std::time::{Duration, Instant};
 
@@ -36,6 +38,7 @@ impl Theme {
     const CPU: Color = Color::Cyan;
     const RAM: Color = Color::Green;
     const SWAP: Color = Color::Magenta;
+    const GPU: Color = Color::LightBlue;
     const FOCUS: Color = Color::Yellow;
     const SELECTION: Color = Color::DarkGray;
     const HEADER: Color = Color::White;
@@ -89,6 +92,7 @@ struct ProcessRow {
 
 struct App {
     system: System,
+    gpu: Box<dyn gpu::GpuBackend>,
     last_tick: Instant,
     tick_rate: Duration,
     sort_by: SortBy,
@@ -112,6 +116,7 @@ impl App {
         table_state.select(Some(0));
         Self {
             system,
+            gpu: gpu::detect(),
             last_tick: Instant::now(),
             tick_rate: Duration::from_millis(cli.refresh_ms),
             sort_by: cli.sort,
@@ -125,6 +130,7 @@ impl App {
         self.system.refresh_cpu_usage();
         self.system.refresh_memory();
         self.system.refresh_processes(ProcessesToUpdate::All, true);
+        self.gpu.refresh();
         self.last_tick = Instant::now();
     }
 
@@ -231,7 +237,9 @@ fn run(terminal: &mut DefaultTerminal, cli: &Cli) -> io::Result<()> {
 
 fn draw(frame: &mut Frame, app: &mut App) {
     let visible_cores = (app.system.cpus().len() as u16).min(MAX_VISIBLE_CORES);
-    let top_height = (visible_cores + 3).max(6);
+    // Top must fit either the CPU pane (visible_cores + overall + borders) or
+    // the Memory pane (ram + swap + spacer + GPU lines + borders).
+    let top_height = (visible_cores + 3).max(8);
 
     let [top, processes_area] =
         Layout::vertical([Constraint::Length(top_height), Constraint::Min(5)]).areas(frame.area());
@@ -312,31 +320,39 @@ fn draw_memory_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         return;
     }
 
-    let constraints = if inner.height >= 2 {
-        vec![Constraint::Length(1), Constraint::Length(1)]
-    } else {
-        vec![Constraint::Length(1)]
+    let mut y = inner.y;
+    let bottom = inner.y + inner.height;
+    let row = |y: u16| Rect {
+        x: inner.x,
+        y,
+        width: inner.width,
+        height: 1,
     };
-    let rows = Layout::vertical(constraints).split(inner);
 
+    // ram
+    if y >= bottom {
+        return;
+    }
     let total = app.system.total_memory();
     let used = app.system.used_memory();
-    let ratio = if total > 0 {
+    let ram_ratio = if total > 0 {
         (used as f64 / total as f64).clamp(0.0, 1.0)
     } else {
         0.0
     };
     let mem = Gauge::default()
         .gauge_style(Style::default().fg(Theme::RAM))
-        .ratio(ratio)
+        .ratio(ram_ratio)
         .label(format!(
             "ram  {} / {}",
             format_bytes(used),
             format_bytes(total)
         ));
-    frame.render_widget(mem, rows[0]);
+    frame.render_widget(mem, row(y));
+    y += 1;
 
-    if rows.len() < 2 {
+    // swap
+    if y >= bottom {
         return;
     }
     let swap_total = app.system.total_swap();
@@ -354,7 +370,55 @@ fn draw_memory_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
             format_bytes(swap_used),
             format_bytes(swap_total)
         ));
-    frame.render_widget(swap, rows[1]);
+    frame.render_widget(swap, row(y));
+    y += 1;
+
+    // blank spacer between memory and GPU
+    if y >= bottom {
+        return;
+    }
+    y += 1;
+
+    // GPU name
+    if y >= bottom {
+        return;
+    }
+    let gpu_label =
+        Paragraph::new(format!("GPU: {}", app.gpu.name())).style(Style::default().fg(Theme::GPU));
+    frame.render_widget(gpu_label, row(y));
+    y += 1;
+
+    // GPU usage (optional)
+    if y < bottom
+        && let Some(usage_pct) = app.gpu.usage()
+    {
+        let g = Gauge::default()
+            .gauge_style(Style::default().fg(Theme::GPU))
+            .ratio(percent_to_ratio(usage_pct))
+            .label(format!("usage {:>5.1}%", usage_pct));
+        frame.render_widget(g, row(y));
+        y += 1;
+    }
+
+    // GPU memory (optional)
+    if y < bottom
+        && let Some((vram_used, vram_total)) = app.gpu.memory()
+    {
+        let ratio = if vram_total > 0 {
+            (vram_used as f64 / vram_total as f64).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let g = Gauge::default()
+            .gauge_style(Style::default().fg(Theme::GPU))
+            .ratio(ratio)
+            .label(format!(
+                "vram  {} / {}",
+                format_bytes(vram_used),
+                format_bytes(vram_total)
+            ));
+        frame.render_widget(g, row(y));
+    }
 }
 
 fn draw_processes(frame: &mut Frame, app: &mut App, area: Rect, focused: bool) {
