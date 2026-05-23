@@ -2,9 +2,10 @@ use std::io;
 use std::time::{Duration, Instant};
 
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
-use ratatui::layout::{Constraint, Layout, Rect};
+use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
-use ratatui::widgets::{Block, Borders, Gauge, Row, Table, TableState};
+use ratatui::text::Line;
+use ratatui::widgets::{Block, Borders, Clear, Gauge, Paragraph, Row, Table, TableState};
 use ratatui::{DefaultTerminal, Frame};
 use sysinfo::{
     CpuRefreshKind, MemoryRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind,
@@ -13,6 +14,16 @@ use sysinfo::{
 
 const TICK_RATE: Duration = Duration::from_millis(500);
 const MAX_VISIBLE_CORES: u16 = 10;
+
+struct Theme;
+impl Theme {
+    const CPU: Color = Color::Cyan;
+    const RAM: Color = Color::Green;
+    const SWAP: Color = Color::Magenta;
+    const FOCUS: Color = Color::Yellow;
+    const SELECTION: Color = Color::DarkGray;
+    const HEADER: Color = Color::White;
+}
 
 #[derive(Copy, Clone, PartialEq, Eq)]
 enum SortBy {
@@ -66,6 +77,7 @@ struct App {
     sort_by: SortBy,
     table_state: TableState,
     focus: Pane,
+    show_help: bool,
 }
 
 impl App {
@@ -87,6 +99,7 @@ impl App {
             sort_by: SortBy::Cpu,
             table_state,
             focus: Pane::Processes,
+            show_help: false,
         }
     }
 
@@ -142,6 +155,10 @@ impl App {
     fn cycle_focus(&mut self) {
         self.focus = self.focus.next();
     }
+
+    fn toggle_help(&mut self) {
+        self.show_help = !self.show_help;
+    }
 }
 
 fn main() -> io::Result<()> {
@@ -166,7 +183,15 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
             && key.kind == KeyEventKind::Press
         {
             match key.code {
-                KeyCode::Char('q') | KeyCode::Esc => return Ok(()),
+                KeyCode::Char('q') => return Ok(()),
+                KeyCode::Esc => {
+                    if app.show_help {
+                        app.show_help = false;
+                    } else {
+                        return Ok(());
+                    }
+                }
+                KeyCode::Char('?') => app.toggle_help(),
                 KeyCode::Tab => app.cycle_focus(),
                 KeyCode::Char('s') => app.toggle_sort(),
                 KeyCode::Down | KeyCode::Char('j') => {
@@ -186,7 +211,6 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
 
 fn draw(frame: &mut Frame, app: &mut App) {
     let visible_cores = (app.system.cpus().len() as u16).min(MAX_VISIBLE_CORES);
-    // CPU pane: borders(2) + overall(1) + per-core rows = visible_cores + 3
     let top_height = (visible_cores + 3).max(6);
 
     let [top, processes_area] =
@@ -199,6 +223,10 @@ fn draw(frame: &mut Frame, app: &mut App) {
     draw_memory_pane(frame, app, memory_col, app.focus == Pane::Memory);
     let processes_focused = app.focus == Pane::Processes;
     draw_processes(frame, app, processes_area, processes_focused);
+
+    if app.show_help {
+        draw_help(frame);
+    }
 }
 
 fn pane_block(title: &'static str, focused: bool) -> Block<'static> {
@@ -206,7 +234,7 @@ fn pane_block(title: &'static str, focused: bool) -> Block<'static> {
     if focused {
         block.border_style(
             Style::default()
-                .fg(Color::Yellow)
+                .fg(Theme::FOCUS)
                 .add_modifier(Modifier::BOLD),
         )
     } else {
@@ -225,7 +253,7 @@ fn draw_cpu_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
 
     let cpus = app.system.cpus();
     let visible = cpus.len().min(MAX_VISIBLE_CORES as usize);
-    let total_rows = visible + 1; // overall + per-core
+    let total_rows = visible + 1;
     let rows_to_render = (inner.height as usize).min(total_rows);
     let constraints: Vec<Constraint> = (0..rows_to_render).map(|_| Constraint::Length(1)).collect();
     let rows = Layout::vertical(constraints).split(inner);
@@ -236,7 +264,7 @@ fn draw_cpu_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
 
     let overall = app.system.global_cpu_usage();
     let gauge = Gauge::default()
-        .gauge_style(Style::default().fg(Color::Cyan))
+        .gauge_style(Style::default().fg(Theme::CPU))
         .ratio(percent_to_ratio(overall))
         .label(format!("total {:>5.1}%", overall));
     frame.render_widget(gauge, rows[0]);
@@ -248,7 +276,7 @@ fn draw_cpu_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
     {
         let usage = cpu.cpu_usage();
         let gauge = Gauge::default()
-            .gauge_style(Style::default().fg(Color::Cyan))
+            .gauge_style(Style::default().fg(Theme::CPU))
             .ratio(percent_to_ratio(usage))
             .label(format!("cpu{:<2} {:>5.1}%", i, usage));
         frame.render_widget(gauge, rows[i + 1]);
@@ -279,7 +307,7 @@ fn draw_memory_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         0.0
     };
     let mem = Gauge::default()
-        .gauge_style(Style::default().fg(Color::Green))
+        .gauge_style(Style::default().fg(Theme::RAM))
         .ratio(ratio)
         .label(format!(
             "ram  {} / {}",
@@ -299,7 +327,7 @@ fn draw_memory_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
         0.0
     };
     let swap = Gauge::default()
-        .gauge_style(Style::default().fg(Color::Magenta))
+        .gauge_style(Style::default().fg(Theme::SWAP))
         .ratio(swap_ratio)
         .label(format!(
             "swap {} / {}",
@@ -311,13 +339,13 @@ fn draw_memory_pane(frame: &mut Frame, app: &App, area: Rect, focused: bool) {
 
 fn draw_processes(frame: &mut Frame, app: &mut App, area: Rect, focused: bool) {
     let base = Block::default().borders(Borders::ALL).title(format!(
-        " Processes — sort: {} (s to toggle, Tab to switch pane, j/k to scroll) ",
+        " Processes — sort: {} (press ? for help) ",
         app.sort_by.label()
     ));
     let block = if focused {
         base.border_style(
             Style::default()
-                .fg(Color::Yellow)
+                .fg(Theme::FOCUS)
                 .add_modifier(Modifier::BOLD),
         )
     } else {
@@ -333,8 +361,11 @@ fn draw_processes(frame: &mut Frame, app: &mut App, area: Rect, focused: bool) {
         app.table_state.select(Some(total - 1));
     }
 
-    let header = Row::new(vec!["PID", "NAME", "CPU%", "MEM"])
-        .style(Style::default().add_modifier(Modifier::BOLD));
+    let header = Row::new(vec!["PID", "NAME", "CPU%", "MEM"]).style(
+        Style::default()
+            .fg(Theme::HEADER)
+            .add_modifier(Modifier::BOLD),
+    );
 
     let rows: Vec<Row> = procs
         .iter()
@@ -357,9 +388,44 @@ fn draw_processes(frame: &mut Frame, app: &mut App, area: Rect, focused: bool) {
     let table = Table::new(rows, widths)
         .header(header)
         .block(block)
-        .row_highlight_style(Style::default().bg(Color::DarkGray));
+        .row_highlight_style(Style::default().bg(Theme::SELECTION));
 
     frame.render_stateful_widget(table, area, &mut app.table_state);
+}
+
+fn draw_help(frame: &mut Frame) {
+    let lines = vec![
+        Line::from("q          quit"),
+        Line::from("Esc        close help / quit"),
+        Line::from("?          toggle this help"),
+        Line::from("Tab        switch focused pane"),
+        Line::from("j / Down   next process"),
+        Line::from("k / Up     previous process"),
+        Line::from("s          toggle sort (CPU / Memory)"),
+    ];
+    let height = (lines.len() as u16 + 2).min(frame.area().height);
+    let width = 40u16.min(frame.area().width);
+    let area = centered_rect(width, height, frame.area());
+    frame.render_widget(Clear, area);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(" Help — press ? or Esc to close ")
+        .border_style(Style::default().fg(Theme::FOCUS));
+    let paragraph = Paragraph::new(lines)
+        .block(block)
+        .alignment(Alignment::Left);
+    frame.render_widget(paragraph, area);
+}
+
+fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
+    let v_margin = area.height.saturating_sub(height) / 2;
+    let h_margin = area.width.saturating_sub(width) / 2;
+    Rect {
+        x: area.x + h_margin,
+        y: area.y + v_margin,
+        width,
+        height,
+    }
 }
 
 fn percent_to_ratio(percent: f32) -> f64 {

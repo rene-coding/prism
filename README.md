@@ -31,8 +31,8 @@ This is the source of truth for what's pending. Tick items off as they're done a
 - [x] Tab/focus to switch which pane is "active"
 
 ### Phase 5 — Polish
-- [ ] Help overlay (press `?`)
-- [ ] Color theming
+- [x] Help overlay (press `?`)
+- [x] Color theming
 - [ ] CLI args (refresh rate, starting view) via `clap`
 - [ ] Unit tests for non-UI logic (sorting, formatting)
 - [ ] CI: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`
