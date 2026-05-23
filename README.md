@@ -42,7 +42,7 @@ GPU stats are not in `sysinfo`, and there is no single cross-platform crate, so 
 
 - [ ] `GpuBackend` trait + a `NoGpu` stub that always reports "unavailable"
 - [ ] Wire the active backend into `App` and render it in the layout
-- [ ] macOS backend via `system_profiler` (GPU name and core count; utilization deferred — that path needs IOReport and is not in scope yet)
+- [x] macOS backend via `ioreg` (parses `IOAccelerator` PerformanceStatistics for real-time `Device Utilization %`, no sudo required)
 - [ ] NVIDIA backend behind `--features gpu-nvidia` via `nvml-wrapper` (utilization, memory used)
 - [ ] CI builds with `gpu-nvidia` feature too (compile-check only; no NVIDIA hardware in runners)
 
