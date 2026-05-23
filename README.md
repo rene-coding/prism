@@ -33,14 +33,30 @@ This is the source of truth for what's pending. Tick items off as they're done a
 ### Phase 5 — Polish
 - [x] Help overlay (press `?`)
 - [x] Color theming
-- [ ] CLI args (refresh rate, starting view) via `clap`
+- [x] CLI args (refresh rate, starting view) via `clap`
 - [ ] Unit tests for non-UI logic (sorting, formatting)
 - [ ] CI: `cargo fmt --check`, `cargo clippy -- -D warnings`, `cargo test`
 
 ## Running
 
-Once Phase 1 is complete:
-
 ```
 cargo run --release
 ```
+
+Options:
+
+```
+cargo run --release -- --refresh-ms 1000 --sort memory --focus cpu
+```
+
+Key bindings:
+
+| Key | Action |
+|---|---|
+| `q` | Quit |
+| `Esc` | Close help / quit |
+| `?` | Toggle help overlay |
+| `Tab` | Switch focused pane |
+| `j` / `Down` | Next process |
+| `k` / `Up` | Previous process |
+| `s` | Toggle sort (CPU / Memory) |

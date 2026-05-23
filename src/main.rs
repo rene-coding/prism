@@ -1,6 +1,7 @@
 use std::io;
 use std::time::{Duration, Instant};
 
+use clap::Parser;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
@@ -12,8 +13,23 @@ use sysinfo::{
     System,
 };
 
-const TICK_RATE: Duration = Duration::from_millis(500);
 const MAX_VISIBLE_CORES: u16 = 10;
+
+#[derive(Parser)]
+#[command(name = "prism", about = "A terminal UI system monitor", version)]
+struct Cli {
+    /// Refresh interval in milliseconds
+    #[arg(long, default_value_t = 500)]
+    refresh_ms: u64,
+
+    /// Initial sort mode for the processes list
+    #[arg(long, value_enum, default_value_t = SortBy::Cpu)]
+    sort: SortBy,
+
+    /// Initial focused pane
+    #[arg(long, value_enum, default_value_t = Pane::Processes)]
+    focus: Pane,
+}
 
 struct Theme;
 impl Theme {
@@ -25,7 +41,7 @@ impl Theme {
     const HEADER: Color = Color::White;
 }
 
-#[derive(Copy, Clone, PartialEq, Eq)]
+#[derive(Copy, Clone, PartialEq, Eq, clap::ValueEnum)]
 enum SortBy {
     Cpu,
     Memory,
@@ -47,7 +63,7 @@ impl SortBy {
     }
 }
 
-#[derive(Copy, Clone, PartialEq, Eq)]
+#[derive(Copy, Clone, PartialEq, Eq, clap::ValueEnum)]
 enum Pane {
     Cpu,
     Memory,
@@ -74,6 +90,7 @@ struct ProcessRow {
 struct App {
     system: System,
     last_tick: Instant,
+    tick_rate: Duration,
     sort_by: SortBy,
     table_state: TableState,
     focus: Pane,
@@ -81,7 +98,7 @@ struct App {
 }
 
 impl App {
-    fn new() -> Self {
+    fn new(cli: &Cli) -> Self {
         let mut system = System::new_with_specifics(
             RefreshKind::nothing()
                 .with_cpu(CpuRefreshKind::nothing().with_cpu_usage())
@@ -96,9 +113,10 @@ impl App {
         Self {
             system,
             last_tick: Instant::now(),
-            sort_by: SortBy::Cpu,
+            tick_rate: Duration::from_millis(cli.refresh_ms),
+            sort_by: cli.sort,
             table_state,
-            focus: Pane::Processes,
+            focus: cli.focus,
             show_help: false,
         }
     }
@@ -162,19 +180,21 @@ impl App {
 }
 
 fn main() -> io::Result<()> {
+    let cli = Cli::parse();
     let mut terminal = ratatui::init();
-    let result = run(&mut terminal);
+    let result = run(&mut terminal, &cli);
     ratatui::restore();
     result
 }
 
-fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
-    let mut app = App::new();
+fn run(terminal: &mut DefaultTerminal, cli: &Cli) -> io::Result<()> {
+    let mut app = App::new(cli);
 
     loop {
         terminal.draw(|frame| draw(frame, &mut app))?;
 
-        let timeout = TICK_RATE
+        let timeout = app
+            .tick_rate
             .checked_sub(app.last_tick.elapsed())
             .unwrap_or(Duration::ZERO);
 
@@ -203,7 +223,7 @@ fn run(terminal: &mut DefaultTerminal) -> io::Result<()> {
             }
         }
 
-        if app.last_tick.elapsed() >= TICK_RATE {
+        if app.last_tick.elapsed() >= app.tick_rate {
             app.on_tick();
         }
     }
