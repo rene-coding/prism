@@ -21,9 +21,9 @@ This is the source of truth for what's pending. Tick items off as they're done a
 - [x] Memory widget: used / total with a gauge
 
 ### Phase 3 — Processes
-- [ ] Process list table: PID, name, CPU %, memory
-- [ ] Scroll with arrow keys / `j`/`k`
-- [ ] Sort toggle by CPU or memory (press `s`)
+- [x] Process list table: PID, name, CPU %, memory
+- [x] Scroll with arrow keys / `j`/`k`
+- [x] Sort toggle by CPU or memory (press `s`)
 
 ### Phase 4 — Layout (the "prism" idea)
 - [ ] Multi-pane layout: CPU top-left, memory top-right, processes bottom
