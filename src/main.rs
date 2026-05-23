@@ -506,4 +506,31 @@ mod tests {
         assert_eq!(percent_to_ratio(150.0), 1.0);
         assert_eq!(percent_to_ratio(-10.0), 0.0);
     }
+
+    #[test]
+    #[ignore]
+    fn dump_frame_for_visual_inspection() {
+        use ratatui::Terminal;
+        use ratatui::backend::TestBackend;
+
+        let cli = Cli {
+            refresh_ms: 500,
+            sort: SortBy::Cpu,
+            focus: Pane::Processes,
+        };
+        let mut app = App::new(&cli);
+        let backend = TestBackend::new(100, 30);
+        let mut terminal = Terminal::new(backend).unwrap();
+        terminal.draw(|f| draw(f, &mut app)).unwrap();
+
+        let buffer = terminal.backend().buffer();
+        let area = buffer.area();
+        for y in 0..area.height {
+            let mut line = String::new();
+            for x in 0..area.width {
+                line.push_str(buffer.cell((x, y)).unwrap().symbol());
+            }
+            println!("{line}");
+        }
+    }
 }
