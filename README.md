@@ -6,6 +6,55 @@ Built with [`ratatui`](https://github.com/ratatui-org/ratatui) for the TUI layer
 
 ![prism running on macOS](screenshot.png)
 
+## Setup
+
+### 1. Install Rust via Homebrew (macOS)
+
+```
+brew install rustup
+```
+
+The `rustup` formula is keg-only, so its binaries (`cargo`, `rustc`, `rustfmt`, `clippy`) install to `/opt/homebrew/opt/rustup/bin/` rather than the usual `/opt/homebrew/bin/`. The first time you invoke `cargo` or `rustup`, the stable toolchain installs on demand.
+
+> On Linux/Windows, use the official installer at <https://rustup.rs> instead — the rest of this guide assumes `cargo` and `rustc` are reachable on `PATH` after that step.
+
+### 2. Make `cargo` reachable
+
+Pick one of these. They're equivalent in effect; option B keeps your global `PATH` clean.
+
+**Option A — add to `PATH`** (brew's own recommendation):
+
+```
+echo 'export PATH="/opt/homebrew/opt/rustup/bin:$PATH"' >> ~/.zshrc
+source ~/.zshrc
+```
+
+**Option B — alias `cargo`** (cargo-only scope, with subprocess support):
+
+```
+cat >> ~/.zshrc <<'EOF'
+cargo() { PATH="/opt/homebrew/opt/rustup/bin:$PATH" command cargo "$@"; }
+EOF
+source ~/.zshrc
+```
+
+This is a shell function rather than a plain `alias cargo=...` because cargo spawns `rustc` (and `rustfmt`, `clippy`) as subprocesses, and subprocess lookup uses `PATH` directly — shell aliases don't propagate. The function prepends `PATH` for the duration of each `cargo` invocation so the toolchain resolves correctly without polluting the rest of the shell.
+
+### 3. Clone and build
+
+```
+git clone <repo-url> prism
+cd prism
+cargo build --release
+cargo run --release
+```
+
+For the NVIDIA backend (Linux/Windows hosts with the NVIDIA driver installed):
+
+```
+cargo build --release --features gpu-nvidia
+```
+
 ## Roadmap
 
 This is the source of truth for what's pending. Tick items off as they're done and committed.
