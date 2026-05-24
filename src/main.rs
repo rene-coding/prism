@@ -12,7 +12,7 @@ use ratatui::widgets::{Block, Borders, Clear, Gauge, Paragraph, Row, Table, Tabl
 use ratatui::{DefaultTerminal, Frame};
 use sysinfo::{
     CpuRefreshKind, MemoryRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind,
-    System,
+    Signal, System,
 };
 
 const MAX_VISIBLE_CORES: u16 = 10;
@@ -42,6 +42,7 @@ impl Theme {
     const FOCUS: Color = Color::Yellow;
     const SELECTION: Color = Color::DarkGray;
     const HEADER: Color = Color::White;
+    const DANGER: Color = Color::Red;
 }
 
 #[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
@@ -99,6 +100,7 @@ struct App {
     table_state: TableState,
     focus: Pane,
     show_help: bool,
+    kill_pending: Option<Pid>,
 }
 
 impl App {
@@ -123,6 +125,7 @@ impl App {
             table_state,
             focus: cli.focus,
             show_help: false,
+            kill_pending: None,
         }
     }
 
@@ -183,6 +186,28 @@ impl App {
     fn toggle_help(&mut self) {
         self.show_help = !self.show_help;
     }
+
+    fn start_kill(&mut self) {
+        let procs = self.collect_processes();
+        let idx = self.table_state.selected().unwrap_or(0);
+        if let Some(p) = procs.get(idx) {
+            self.kill_pending = Some(p.pid);
+        }
+    }
+
+    fn confirm_kill(&mut self) {
+        if let Some(pid) = self.kill_pending
+            && let Some(process) = self.system.process(pid)
+        {
+            // SIGTERM lets the process clean up; SIGKILL would be forceful.
+            process.kill_with(Signal::Term);
+        }
+        self.kill_pending = None;
+    }
+
+    fn cancel_kill(&mut self) {
+        self.kill_pending = None;
+    }
 }
 
 fn main() -> io::Result<()> {
@@ -208,24 +233,33 @@ fn run(terminal: &mut DefaultTerminal, cli: &Cli) -> io::Result<()> {
             && let Event::Key(key) = event::read()?
             && key.kind == KeyEventKind::Press
         {
-            match key.code {
-                KeyCode::Char('q') => return Ok(()),
-                KeyCode::Esc => {
-                    if app.show_help {
-                        app.show_help = false;
-                    } else {
-                        return Ok(());
+            if app.kill_pending.is_some() {
+                match key.code {
+                    KeyCode::Char('y') | KeyCode::Char('Y') => app.confirm_kill(),
+                    KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => app.cancel_kill(),
+                    _ => {}
+                }
+            } else {
+                match key.code {
+                    KeyCode::Char('q') => return Ok(()),
+                    KeyCode::Esc => {
+                        if app.show_help {
+                            app.show_help = false;
+                        } else {
+                            return Ok(());
+                        }
                     }
+                    KeyCode::Char('?') => app.toggle_help(),
+                    KeyCode::Tab => app.cycle_focus(),
+                    KeyCode::Char('s') => app.toggle_sort(),
+                    KeyCode::Char('K') => app.start_kill(),
+                    KeyCode::Down | KeyCode::Char('j') => {
+                        let total = app.system.processes().len();
+                        app.select_next(total);
+                    }
+                    KeyCode::Up | KeyCode::Char('k') => app.select_prev(),
+                    _ => {}
                 }
-                KeyCode::Char('?') => app.toggle_help(),
-                KeyCode::Tab => app.cycle_focus(),
-                KeyCode::Char('s') => app.toggle_sort(),
-                KeyCode::Down | KeyCode::Char('j') => {
-                    let total = app.system.processes().len();
-                    app.select_next(total);
-                }
-                KeyCode::Up | KeyCode::Char('k') => app.select_prev(),
-                _ => {}
             }
         }
 
@@ -254,6 +288,9 @@ fn draw(frame: &mut Frame, app: &mut App) {
 
     if app.show_help {
         draw_help(frame);
+    }
+    if app.kill_pending.is_some() {
+        draw_kill_confirm(frame, app);
     }
 }
 
@@ -499,15 +536,16 @@ fn draw_processes(frame: &mut Frame, app: &mut App, area: Rect, focused: bool) {
 fn draw_help(frame: &mut Frame) {
     let lines = vec![
         Line::from("q          quit"),
-        Line::from("Esc        close help / quit"),
+        Line::from("Esc        close modal / quit"),
         Line::from("?          toggle this help"),
         Line::from("Tab        switch focused pane"),
         Line::from("j / Down   next process"),
         Line::from("k / Up     previous process"),
         Line::from("s          toggle sort (CPU / Memory)"),
+        Line::from("K          kill selected process (SIGTERM, with confirm)"),
     ];
     let height = (lines.len() as u16 + 2).min(frame.area().height);
-    let width = 40u16.min(frame.area().width);
+    let width = 62u16.min(frame.area().width);
     let area = centered_rect(width, height, frame.area());
     frame.render_widget(Clear, area);
     let block = Block::default()
@@ -517,6 +555,42 @@ fn draw_help(frame: &mut Frame) {
     let paragraph = Paragraph::new(lines)
         .block(block)
         .alignment(Alignment::Left);
+    frame.render_widget(paragraph, area);
+}
+
+fn draw_kill_confirm(frame: &mut Frame, app: &App) {
+    let Some(pid) = app.kill_pending else {
+        return;
+    };
+    let name = app
+        .system
+        .process(pid)
+        .map(|p| p.name().to_string_lossy().into_owned())
+        .unwrap_or_else(|| "<gone>".to_string());
+
+    let prompt = format!("Send SIGTERM to {} (PID {})?", name, pid);
+    let lines = vec![
+        Line::from(""),
+        Line::from(prompt.clone()).style(Style::default().fg(Theme::DANGER)),
+        Line::from(""),
+        Line::from("[y] confirm    [n / Esc] cancel"),
+    ];
+
+    let width = ((prompt.chars().count() as u16 + 4).max(40)).min(frame.area().width);
+    let height = (lines.len() as u16 + 2).min(frame.area().height);
+    let area = centered_rect(width, height, frame.area());
+    frame.render_widget(Clear, area);
+    let block = Block::default()
+        .borders(Borders::ALL)
+        .title(" Confirm kill ")
+        .border_style(
+            Style::default()
+                .fg(Theme::DANGER)
+                .add_modifier(Modifier::BOLD),
+        );
+    let paragraph = Paragraph::new(lines)
+        .block(block)
+        .alignment(Alignment::Center);
     frame.render_widget(paragraph, area);
 }
 

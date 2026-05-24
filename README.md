@@ -115,12 +115,13 @@ Key bindings:
 | Key | Action |
 |---|---|
 | `q` | Quit |
-| `Esc` | Close help / quit |
+| `Esc` | Close modal / quit |
 | `?` | Toggle help overlay |
 | `Tab` | Switch focused pane |
 | `j` / `Down` | Next process |
 | `k` / `Up` | Previous process |
 | `s` | Toggle sort (CPU / Memory) |
+| `K` | Kill selected process (SIGTERM, with confirm) |
 
 ## Testing the GPU widget
 
