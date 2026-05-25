@@ -6,7 +6,29 @@ Built with [`ratatui`](https://github.com/ratatui-org/ratatui) for the TUI layer
 
 ![prism running on macOS](screenshot.png)
 
-## Setup
+## Install
+
+Prebuilt binaries are published on the [Releases page](https://github.com/rene-coding/prism/releases) for macOS (Apple Silicon and Intel), Linux (x86_64 and aarch64), and Windows. No Rust toolchain required.
+
+**macOS / Linux:**
+
+```
+curl --proto '=https' --tlsv1.2 -LsSf https://github.com/rene-coding/prism/releases/latest/download/prism-installer.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```
+powershell -ExecutionPolicy ByPass -c "irm https://github.com/rene-coding/prism/releases/latest/download/prism-installer.ps1 | iex"
+```
+
+Or grab a tarball/zip from the Releases page directly and drop the `prism` binary somewhere on `PATH`.
+
+> On macOS, downloaded binaries may be quarantined by Gatekeeper. If `prism` won't launch, run `xattr -d com.apple.quarantine $(which prism)` once.
+
+## Building from source
+
+Only needed if you're hacking on prism or want to build for a target not in the release matrix.
 
 ### 1. Install Rust via Homebrew (macOS)
 
@@ -54,6 +76,17 @@ For the NVIDIA backend (Linux/Windows hosts with the NVIDIA driver installed):
 ```
 cargo build --release --features gpu-nvidia
 ```
+
+## Cutting a release
+
+Releases are built by [`dist`](https://opensource.axo.dev/cargo-dist/) on tag pushes. To ship a new version, bump the version in `Cargo.toml`, commit, then push a matching tag:
+
+```
+git tag v0.1.0
+git push origin v0.1.0
+```
+
+The `Release` workflow then cross-builds for all configured targets, uploads tarballs/zips and SHA256 checksums to a GitHub Release, and publishes the shell/PowerShell installer scripts. Targets and build options live in `dist-workspace.toml`; regenerate `.github/workflows/release.yml` with `dist generate` after editing.
 
 ## Roadmap
 
