@@ -163,3 +163,7 @@ The macOS GPU backend is idle most of the time, so to confirm it's actually read
 - WebGL aquarium: <https://webglsamples.org/aquarium/aquarium.html> — crank the fish count to 30k for a strong, steady load (the screenshot above was taken at ~63% GPU with this running).
 - `ffmpeg` hardware encode: `ffmpeg -f lavfi -i testsrc=duration=60:size=4096x2160:rate=60 -c:v h264_videotoolbox -b:v 50M -f null -`
 - Cross-check against the system reading with `sudo powermetrics --samplers gpu_power -i 1000` or Activity Monitor → Window → GPU History.
+
+## License
+
+Licensed under the [MIT License](LICENSE). You may use, copy, modify, and distribute this project, including commercially, as long as the copyright notice and license text are included with copies or substantial portions of the software.
