@@ -1,5 +1,9 @@
 # prism
 
+[![Version](https://img.shields.io/github/v/release/rene-coding/prism?display_name=tag&label=Version)](https://github.com/rene-coding/prism/releases)
+[![Build Status](https://github.com/rene-coding/prism/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/rene-coding/prism/actions/workflows/ci.yml)
+[![Coverage](https://img.shields.io/badge/dynamic/json?url=https%3A%2F%2Fraw.githubusercontent.com%2Frene-coding%2Fprism%2Fmain%2Fcoverage.json&query=%24.coverage&label=Coverage)](https://github.com/rene-coding/prism/blob/main/coverage.json)
+
 A cross-platform terminal UI system monitor written in Rust. A learning project to get familiar with Rust before tackling embedded SDK work — the "prism" name comes from splitting one machine into multiple live views (CPU, memory, processes).
 
 Built with [`ratatui`](https://github.com/ratatui-org/ratatui) for the TUI layer and [`sysinfo`](https://github.com/GuillaumeGomez/sysinfo) for cross-platform system stats.

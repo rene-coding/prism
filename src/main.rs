@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use clap::Parser;
 use crossterm::event::{self, Event, KeyCode, KeyEventKind};
+use prism::{MAX_VISIBLE_CORES, Pane, SortBy, format_bytes, percent_to_ratio};
 use ratatui::layout::{Alignment, Constraint, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
@@ -14,8 +15,6 @@ use sysinfo::{
     CpuRefreshKind, MemoryRefreshKind, Pid, ProcessRefreshKind, ProcessesToUpdate, RefreshKind,
     Signal, System,
 };
-
-const MAX_VISIBLE_CORES: u16 = 10;
 
 #[derive(Parser)]
 #[command(name = "prism", about = "A terminal UI system monitor", version)]
@@ -43,45 +42,6 @@ impl Theme {
     const SELECTION: Color = Color::DarkGray;
     const HEADER: Color = Color::White;
     const DANGER: Color = Color::Red;
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
-enum SortBy {
-    Cpu,
-    Memory,
-}
-
-impl SortBy {
-    fn label(self) -> &'static str {
-        match self {
-            SortBy::Cpu => "CPU",
-            SortBy::Memory => "Memory",
-        }
-    }
-
-    fn toggle(self) -> Self {
-        match self {
-            SortBy::Cpu => SortBy::Memory,
-            SortBy::Memory => SortBy::Cpu,
-        }
-    }
-}
-
-#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
-enum Pane {
-    Cpu,
-    Memory,
-    Processes,
-}
-
-impl Pane {
-    fn next(self) -> Self {
-        match self {
-            Pane::Cpu => Pane::Memory,
-            Pane::Memory => Pane::Processes,
-            Pane::Processes => Pane::Cpu,
-        }
-    }
 }
 
 struct ProcessRow {
@@ -602,92 +562,5 @@ fn centered_rect(width: u16, height: u16, area: Rect) -> Rect {
         y: area.y + v_margin,
         width,
         height,
-    }
-}
-
-fn percent_to_ratio(percent: f32) -> f64 {
-    (percent as f64 / 100.0).clamp(0.0, 1.0)
-}
-
-fn format_bytes(bytes: u64) -> String {
-    const KB: u64 = 1024;
-    const MB: u64 = KB * 1024;
-    const GB: u64 = MB * 1024;
-    if bytes >= GB {
-        format!("{:.1} GB", bytes as f64 / GB as f64)
-    } else if bytes >= MB {
-        format!("{:.1} MB", bytes as f64 / MB as f64)
-    } else if bytes >= KB {
-        format!("{:.1} KB", bytes as f64 / KB as f64)
-    } else {
-        format!("{} B", bytes)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn format_bytes_picks_the_right_unit() {
-        assert_eq!(format_bytes(0), "0 B");
-        assert_eq!(format_bytes(512), "512 B");
-        assert_eq!(format_bytes(1024), "1.0 KB");
-        assert_eq!(format_bytes(2 * 1024 * 1024), "2.0 MB");
-        assert_eq!(format_bytes(3 * 1024 * 1024 * 1024), "3.0 GB");
-    }
-
-    #[test]
-    fn sort_by_toggle_alternates() {
-        assert_eq!(SortBy::Cpu.toggle(), SortBy::Memory);
-        assert_eq!(SortBy::Memory.toggle(), SortBy::Cpu);
-    }
-
-    #[test]
-    fn pane_next_cycles_in_order() {
-        let order = [Pane::Cpu, Pane::Memory, Pane::Processes];
-        let mut p = order[0];
-        for expected in &order {
-            assert_eq!(p, *expected);
-            p = p.next();
-        }
-        // After cycling all three, we're back at Cpu
-        assert_eq!(p, Pane::Cpu);
-    }
-
-    #[test]
-    fn percent_to_ratio_clamps_to_unit_interval() {
-        assert_eq!(percent_to_ratio(0.0), 0.0);
-        assert_eq!(percent_to_ratio(50.0), 0.5);
-        assert_eq!(percent_to_ratio(100.0), 1.0);
-        assert_eq!(percent_to_ratio(150.0), 1.0);
-        assert_eq!(percent_to_ratio(-10.0), 0.0);
-    }
-
-    #[test]
-    #[ignore]
-    fn dump_frame_for_visual_inspection() {
-        use ratatui::Terminal;
-        use ratatui::backend::TestBackend;
-
-        let cli = Cli {
-            refresh_ms: 500,
-            sort: SortBy::Cpu,
-            focus: Pane::Processes,
-        };
-        let mut app = App::new(&cli);
-        let backend = TestBackend::new(100, 30);
-        let mut terminal = Terminal::new(backend).unwrap();
-        terminal.draw(|f| draw(f, &mut app)).unwrap();
-
-        let buffer = terminal.backend().buffer();
-        let area = buffer.area();
-        for y in 0..area.height {
-            let mut line = String::new();
-            for x in 0..area.width {
-                line.push_str(buffer.cell((x, y)).unwrap().symbol());
-            }
-            println!("{line}");
-        }
     }
 }
